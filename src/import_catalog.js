@@ -53,6 +53,52 @@ function* iterateSpecialPrices() {
   }
 }
 
+function* iterateFlapwheelPrices() {
+  const root = catalogData.ruoteLamellariPerno?.['Abrasive Solution'];
+  if (!isObject(root)) return;
+  for (const [materiale, diametri] of Object.entries(root)) {
+    if (!isObject(diametri)) continue;
+    for (const [diametro, altezze] of Object.entries(diametri)) {
+      if (!isObject(altezze)) continue;
+      for (const [altezza, grits] of Object.entries(altezze)) {
+        if (!isObject(grits)) continue;
+        for (const [grana, prezzo] of Object.entries(grits)) {
+          if (typeof prezzo === 'number' && Number.isFinite(prezzo)) {
+            yield {
+              materiale,
+              diametro: String(diametro),
+              altezza: String(altezza),
+              grana: String(grana),
+              prezzo_unit: prezzo
+            };
+          }
+        }
+      }
+    }
+  }
+}
+
+function* iterateSpiralbandPrices() {
+  const root = catalogData.spiralband?.['Abrasive Solution'];
+  if (!isObject(root)) return;
+  for (const [materiale, grits] of Object.entries(root)) {
+    if (!isObject(grits)) continue;
+    for (const [grana, misure] of Object.entries(grits)) {
+      if (!isObject(misure)) continue;
+      for (const [misura, prezzo] of Object.entries(misure)) {
+        if (typeof prezzo === 'number' && Number.isFinite(prezzo)) {
+          yield {
+            materiale,
+            grana: String(grana),
+            misura: String(misura),
+            prezzo_unit: prezzo
+          };
+        }
+      }
+    }
+  }
+}
+
 async function main() {
   const client = await pool.connect();
   try {
@@ -74,6 +120,26 @@ async function main() {
          ON CONFLICT (produttore, materiale, grana)
          DO UPDATE SET prezzo_mq = EXCLUDED.prezzo_mq, updated_at = NOW()`,
         [r.produttore, r.materiale, r.grana, r.prezzo_mq]
+      );
+    }
+
+    for (const r of iterateFlapwheelPrices()) {
+      await client.query(
+        `INSERT INTO flapwheel_prices (materiale, diametro, altezza, grana, prezzo_unit)
+         VALUES ($1, $2, $3, $4, $5)
+         ON CONFLICT (materiale, diametro, altezza, grana)
+         DO UPDATE SET prezzo_unit = EXCLUDED.prezzo_unit, updated_at = NOW()`,
+        [r.materiale, r.diametro, r.altezza, r.grana, r.prezzo_unit]
+      );
+    }
+
+    for (const r of iterateSpiralbandPrices()) {
+      await client.query(
+        `INSERT INTO spiralband_prices (materiale, grana, misura, prezzo_unit)
+         VALUES ($1, $2, $3, $4)
+         ON CONFLICT (materiale, grana, misura)
+         DO UPDATE SET prezzo_unit = EXCLUDED.prezzo_unit, updated_at = NOW()`,
+        [r.materiale, r.grana, r.misura, r.prezzo_unit]
       );
     }
 

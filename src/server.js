@@ -31,6 +31,23 @@ function sanitizeInput(body) {
   };
 }
 
+function sanitizeFlapwheelInput(body) {
+  return {
+    materiale: String(body.materiale || '').trim(),
+    diametro: String(body.diametro || '').trim(),
+    altezza: String(body.altezza || '').trim(),
+    grana: String(body.grana || '').trim()
+  };
+}
+
+function sanitizeSpiralbandInput(body) {
+  return {
+    materiale: String(body.materiale || '').trim(),
+    grana: String(body.grana || '').trim(),
+    misura: String(body.misura || '').trim()
+  };
+}
+
 async function getStandardPrice(produttore, materiale, grana) {
   const q = `SELECT prezzo_mq FROM prices WHERE produttore=$1 AND materiale=$2 AND grana=$3 LIMIT 1`;
   const { rows } = await pool.query(q, [produttore, materiale, grana]);
@@ -93,6 +110,18 @@ app.get('/meta/nastri', async (_req, res) => {
   res.json({ meta });
 });
 
+app.get('/meta/ruote', async (_req, res) => {
+  const q = `SELECT materiale, diametro, altezza, grana FROM flapwheel_prices ORDER BY materiale, diametro, altezza, grana`;
+  const { rows } = await pool.query(q);
+  res.json({ rows });
+});
+
+app.get('/meta/spiralband', async (_req, res) => {
+  const q = `SELECT materiale, grana, misura FROM spiralband_prices ORDER BY materiale, grana, misura`;
+  const { rows } = await pool.query(q);
+  res.json({ rows });
+});
+
 app.post('/calc-normal', async (req, res) => {
   const data = sanitizeInput(req.body || {});
   if (!data.produttore || !data.materiale || !data.grana || !data.altezza || !data.lunghezza) {
@@ -103,7 +132,7 @@ app.post('/calc-normal', async (req, res) => {
   if (prezzoMq === null) return res.status(404).json({ error: 'Price not found' });
 
   const total = calculateBeltTotal(data.altezza, data.lunghezza, prezzoMq);
-  return res.json({ ok: true, listino: 'standard', totalPrice: Number(total.toFixed(2)) });
+  return res.json({ ok: true, type: 'nastri', listino: 'standard', totalPrice: Number(total.toFixed(2)) });
 });
 
 app.post('/calc-special', requireAuth, requireSpecialRole, async (req, res) => {
@@ -121,10 +150,43 @@ app.post('/calc-special', requireAuth, requireSpecialRole, async (req, res) => {
   const materialCost = calculateMaterialOnly(data.altezza, data.lunghezza, prezzoMq, 3.3);
   return res.json({
     ok: true,
+    type: 'nastri',
     listino: 'speciale',
     totalPrice: Number(total.toFixed(2)),
     materialCost: Number(materialCost.toFixed(2))
   });
+});
+
+app.post('/calc-ruote', async (req, res) => {
+  const data = sanitizeFlapwheelInput(req.body || {});
+  if (!data.materiale || !data.diametro || !data.altezza || !data.grana) {
+    return res.status(400).json({ error: 'Invalid input' });
+  }
+  const q = `
+    SELECT prezzo_unit
+    FROM flapwheel_prices
+    WHERE materiale=$1 AND diametro=$2 AND altezza=$3 AND grana=$4
+    LIMIT 1
+  `;
+  const { rows } = await pool.query(q, [data.materiale, data.diametro, data.altezza, data.grana]);
+  if (!rows[0]) return res.status(404).json({ error: 'Price not found' });
+  return res.json({ ok: true, type: 'ruote', totalPrice: Number(rows[0].prezzo_unit).toFixed(2) });
+});
+
+app.post('/calc-spiralband', async (req, res) => {
+  const data = sanitizeSpiralbandInput(req.body || {});
+  if (!data.materiale || !data.grana || !data.misura) {
+    return res.status(400).json({ error: 'Invalid input' });
+  }
+  const q = `
+    SELECT prezzo_unit
+    FROM spiralband_prices
+    WHERE materiale=$1 AND grana=$2 AND misura=$3
+    LIMIT 1
+  `;
+  const { rows } = await pool.query(q, [data.materiale, data.grana, data.misura]);
+  if (!rows[0]) return res.status(404).json({ error: 'Price not found' });
+  return res.json({ ok: true, type: 'spiralband', totalPrice: Number(rows[0].prezzo_unit).toFixed(2) });
 });
 
 app.use((_req, res) => {
