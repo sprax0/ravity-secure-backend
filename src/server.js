@@ -4,7 +4,7 @@ import cors from 'cors';
 import helmet from 'helmet';
 import dotenv from 'dotenv';
 import { pool } from './db.js';
-import { createToken, requireAuth, requireSpecialRole } from './auth.js';
+import { createToken, requireAuth, requireSpecialRole, optionalAuth, hasSpecialAccess } from './auth.js';
 import { calculateBeltTotal, calculateMaterialOnly, parsePositiveNumber } from './calc.js';
 
 dotenv.config();
@@ -122,7 +122,7 @@ app.get('/meta/spiralband', async (_req, res) => {
   res.json({ rows });
 });
 
-app.post('/calc-normal', async (req, res) => {
+app.post('/calc-normal', optionalAuth, async (req, res) => {
   const data = sanitizeInput(req.body || {});
   if (!data.produttore || !data.materiale || !data.grana || !data.altezza || !data.lunghezza) {
     return res.status(400).json({ error: 'Invalid input' });
@@ -132,7 +132,14 @@ app.post('/calc-normal', async (req, res) => {
   if (prezzoMq === null) return res.status(404).json({ error: 'Price not found' });
 
   const total = calculateBeltTotal(data.altezza, data.lunghezza, prezzoMq);
-  return res.json({ ok: true, type: 'nastri', listino: 'standard', totalPrice: Number(total.toFixed(2)) });
+  const response = { ok: true, type: 'nastri', listino: 'standard', totalPrice: Number(total.toFixed(2)) };
+
+  if (hasSpecialAccess(req.user)) {
+    const materialCost = calculateMaterialOnly(data.altezza, data.lunghezza, prezzoMq, 3.3);
+    response.materialCost = Number(materialCost.toFixed(2));
+  }
+
+  return res.json(response);
 });
 
 app.post('/calc-special', requireAuth, requireSpecialRole, async (req, res) => {
